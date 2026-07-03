@@ -1,0 +1,182 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CabinClass {
+  ECONOMY
+  PREMIUM_ECONOMY
+  BUSINESS
+  FIRST
+}
+
+enum MaxStops {
+  NONSTOP
+  UP_TO_ONE
+  ANY
+}
+
+enum DepartureTimePreference {
+  ANY
+  MORNING
+  AFTERNOON
+  EVENING
+}
+
+enum AlertType {
+  NEW_LOW
+  DOLLAR_DROP
+  PERCENT_DROP
+}
+
+enum AlertChannel {
+  EMAIL
+  LOG
+}
+
+enum AlertStatus {
+  SENT
+  LOGGED
+  SKIPPED
+  FAILED
+}
+
+model User {
+  id        String        @id @default(cuid())
+  email     String        @unique
+  name      String
+  watches   FlightWatch[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model FlightWatch {
+  id                         String                   @id @default(cuid())
+  userId                     String
+  user                       User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  origin                     String
+  destination                String
+  earliestDepartureDate      DateTime                 @db.Date
+  latestReturnDate           DateTime                 @db.Date
+  blockedDatesJson           Json                     @default("[]")
+  minTripDays                Int
+  maxTripDays                Int
+  travelers                  Int                      @default(1)
+  cabinClass                 CabinClass               @default(ECONOMY)
+  maxStops                   MaxStops                 @default(ANY)
+  maxBudgetCents             Int?
+  departureTimePreference    DepartureTimePreference  @default(ANY)
+  preferredAirlinesJson      Json                     @default("[]")
+  checkedBagRequired         Boolean                  @default(false)
+  alertType                  AlertType                @default(NEW_LOW)
+  alertDollarThresholdCents  Int?
+  alertPercentThreshold      Float?
+  isActive                   Boolean                  @default(true)
+  historicalLowestPriceCents Int?
+  currentBestPriceCents      Int?
+  lastCheckedAt              DateTime?
+  lastAlertedAt              DateTime?
+  datePairs                  DatePair[]
+  offers                     FlightOffer[]
+  snapshots                  DailyPriceSnapshot[]
+  alerts                     Alert[]
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+
+  @@index([userId])
+  @@index([isActive])
+}
+
+model DatePair {
+  id              String       @id @default(cuid())
+  flightWatchId   String
+  flightWatch     FlightWatch  @relation(fields: [flightWatchId], references: [id], onDelete: Cascade)
+  departureDate   DateTime     @db.Date
+  returnDate      DateTime     @db.Date
+  tripLengthDays  Int
+  isValid         Boolean      @default(true)
+  offers          FlightOffer[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([flightWatchId, departureDate, returnDate])
+  @@index([flightWatchId])
+}
+
+model FlightOffer {
+  id                       String                @id @default(cuid())
+  flightWatchId            String
+  flightWatch              FlightWatch           @relation(fields: [flightWatchId], references: [id], onDelete: Cascade)
+  datePairId               String
+  datePair                 DatePair              @relation(fields: [datePairId], references: [id], onDelete: Cascade)
+  provider                 String
+  providerOfferId          String
+  totalPriceCents          Int
+  currency                 String                @default("USD")
+  airline                  String
+  flightNumber             String?
+  cabinClass               CabinClass
+  outboundDepartureTime    DateTime?
+  outboundArrivalTime      DateTime?
+  returnDepartureTime      DateTime?
+  returnArrivalTime        DateTime?
+  outboundDurationMinutes  Int?
+  returnDurationMinutes    Int?
+  numberOfStops            Int
+  layoverMinutes           Int?
+  hasCheckedBag            Boolean?
+  rawOfferJson             Json?
+  observedAt               DateTime
+  createdAt                DateTime              @default(now())
+  snapshots                DailyPriceSnapshot[]
+
+  @@index([flightWatchId, observedAt])
+  @@index([datePairId])
+}
+
+model DailyPriceSnapshot {
+  id                                      String       @id @default(cuid())
+  flightWatchId                           String
+  flightWatch                             FlightWatch  @relation(fields: [flightWatchId], references: [id], onDelete: Cascade)
+  bestOfferId                             String?
+  bestOffer                               FlightOffer? @relation(fields: [bestOfferId], references: [id], onDelete: SetNull)
+  bestPriceCents                          Int?
+  currency                                String       @default("USD")
+  bestDepartureDate                       DateTime?    @db.Date
+  bestReturnDate                          DateTime?    @db.Date
+  isNewHistoricalLow                      Boolean      @default(false)
+  priceChangeFromPreviousSnapshotCents    Int?
+  priceChangePercentFromPreviousSnapshot  Float?
+  checkedAt                               DateTime
+  createdAt                               DateTime     @default(now())
+  alerts                                  Alert[]
+
+  @@index([flightWatchId, checkedAt])
+}
+
+model Alert {
+  id                   String              @id @default(cuid())
+  flightWatchId         String
+  flightWatch           FlightWatch         @relation(fields: [flightWatchId], references: [id], onDelete: Cascade)
+  dailyPriceSnapshotId  String
+  dailyPriceSnapshot    DailyPriceSnapshot  @relation(fields: [dailyPriceSnapshotId], references: [id], onDelete: Cascade)
+  type                 AlertType
+  channel              AlertChannel
+  title                String
+  message              String
+  sentAt               DateTime?
+  status               AlertStatus
+  createdAt            DateTime            @default(now())
+
+  @@unique([dailyPriceSnapshotId, type, channel])
+  @@index([flightWatchId, createdAt])
+}

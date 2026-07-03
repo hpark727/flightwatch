@@ -1,36 +1,115 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Flightwatch
 
-## Getting Started
+Flightwatch is a full-stack MVP for tracking flexible-date flight prices. A user defines an availability window, trip duration range, and flight preferences; the app generates every valid round-trip date pair, scans realistic mock fares, stores daily best-price snapshots, and logs an alert when a new qualifying low appears.
 
-First, run the development server:
+## Architecture
+
+- Next.js App Router renders the landing page, dashboard, watch creation form, watch details, and settings.
+- Prisma models PostgreSQL tables for users, watches, date pairs, observed offers, daily snapshots, and alerts.
+- A provider abstraction isolates flight search. The MVP uses `MockFlightSearchProvider`; an Amadeus adapter hook is stubbed behind environment variables.
+- `runPriceCheckForWatch(watchId)` performs the scan workflow: load date pairs, search offers, filter constraints, save offers, create snapshots, compare lows, and create alert records.
+- Scheduled scanning is exposed through `POST /api/jobs/daily-price-check` and protected by `CRON_SECRET`.
+
+## Tech Stack
+
+Next.js, TypeScript, Tailwind CSS, Prisma, PostgreSQL, Zod, date-fns, Recharts, Vitest, Docker Compose, and a deterministic mock flight provider.
+
+## Local Setup
+
+1. Install dependencies:
+
+```bash
+npm install
+```
+
+2. Copy environment variables:
+
+```bash
+cp .env.example .env
+```
+
+3. Start PostgreSQL and Redis:
+
+```bash
+docker compose up -d
+```
+
+4. Generate Prisma client and apply the schema:
+
+```bash
+npm run prisma:generate
+npm run prisma:migrate -- --name init
+```
+
+5. Seed demo data:
+
+```bash
+npm run prisma:seed
+```
+
+6. Run the app:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment Variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `DATABASE_URL`: PostgreSQL connection string.
+- `REDIS_URL`: reserved for BullMQ/Redis scheduling in a later version.
+- `CRON_SECRET`: required by the daily scan endpoint when set.
+- `RESEND_API_KEY`: optional; without it alerts are logged in the UI and console.
+- `EMAIL_FROM`: future Resend sender address.
+- `AMADEUS_CLIENT_ID` and `AMADEUS_CLIENT_SECRET`: optional real-provider credentials.
+- `FLIGHT_PROVIDER`: defaults to `mock`.
 
-## Learn More
+## Running Tests
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm test
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Tests cover date-pair generation, price comparison, new-low detection, alert decisions, offer filtering, mock provider determinism, and create-watch validation.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Manual And Scheduled Scans
 
-## Deploy on Vercel
+- Use the `Check prices now` button on dashboard cards or watch detail pages.
+- Advance the deterministic mock market with `Advance demo day`.
+- Trigger all active watches locally:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+curl -X POST http://localhost:3000/api/jobs/daily-price-check \
+  -H "x-cron-secret: dev-cron-secret"
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Or run:
+
+```bash
+npm run scan:daily
+```
+
+## Mock Provider Behavior
+
+The mock provider produces stable offers for a route/date pair within a simulated day and changes prices across simulated days. It models route distance, cabin class, weekends, holidays, peak periods, short booking windows, stop count, baggage, airline variation, and occasional promotion dips so the demo can show price drops and new lows.
+
+## Optional Real Provider
+
+The app includes a provider interface and an Amadeus configuration hook. Add `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET`, and `FLIGHT_PROVIDER=amadeus` when implementing the adapter. The client never receives provider credentials.
+
+## Known Limitations
+
+- Authentication is a seeded demo user, not production auth.
+- Email sending is represented by alert records and console logs unless Resend is wired in.
+- Redis/BullMQ is documented in the stack but not required for the MVP; the cron endpoint is the scheduler abstraction.
+- Nearby airports and natural-language trip parsing are marked coming soon.
+- The Amadeus adapter is scaffolded but the mock provider is the complete working provider.
+
+## Future Improvements
+
+- NextAuth credentials login.
+- BullMQ recurring scans with duplicate-job locks.
+- Real Amadeus offer adapter and provider rate-limit handling.
+- AI parsing for flexible natural-language availability.
+- Personalized offer ranking from user behavior.
